@@ -1,9 +1,11 @@
 @page "/custom-bingo/manage"
+@using System.Text.Json
 @using BingoApp.Models
 @using BingoApp.Services
 @inject BingoSetService BingoService
 @inject NavigationManager NavigationManager
-@implements IDisposable
+@inject IJSRuntime JSRuntime
+@implements IAsyncDisposable
 
 <h1>Manage Bingo Sets</h1>
 
@@ -12,9 +14,15 @@
         <div class="card">
             <div class="card-header d-flex justify-content-between align-items-center">
                 <h5 class="card-title mb-0">Bingo Sets</h5>
-                <button class="btn btn-primary" @onclick="() => ShowSetEditor()">
-                    Add New Set
-                </button>
+                <div class="d-flex gap-2">
+                    <label class="btn btn-outline-primary mb-0">
+                        Import Set
+                        <InputFile accept=".json,application/json" OnChange="PreviewImport" class="visually-hidden" @key="importInputKey" />
+                    </label>
+                    <button class="btn btn-primary" @onclick="ShowSetEditor">
+                        Add New Set
+                    </button>
+                </div>
             </div>
             @if (isLoading)
             {
@@ -40,6 +48,10 @@
                                         <i class="bi bi-pencil"></i>
                                         <span class="visually-hidden">Edit</span>
                                     </button>
+                                    <button class="btn btn-outline-primary btn-sm" title="Export" @onclick="() => ExportSet(set)">
+                                        <i class="bi bi-download"></i>
+                                        <span class="visually-hidden">Export</span>
+                                    </button>
                                     <button class="btn btn-outline-success btn-sm" title="Print" @onclick="() => NavigateToPrint(set)">
                                         <i class="bi bi-printer"></i>
                                         <span class="visually-hidden">Print</span>
@@ -57,6 +69,47 @@
         </div>
     </div>
 </div>
+
+@if (!string.IsNullOrWhiteSpace(fileError))
+{
+    <div class="alert alert-danger" role="alert">@fileError</div>
+}
+
+@if (importPreview != null)
+{
+    <div class="card mb-4" aria-labelledby="import-preview-title">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h5 id="import-preview-title" class="card-title mb-0">Preview imported set</h5>
+            <button type="button" class="btn-close" aria-label="Cancel import" @onclick="CancelImport"></button>
+        </div>
+        <div class="card-body">
+            <p>This creates a new set. Existing sets are never replaced.</p>
+            <div class="mb-3">
+                <label for="import-set-name" class="form-label">Set name</label>
+                <input id="import-set-name" type="text" class="form-control" @bind="importedSetName" @bind:event="oninput" />
+            </div>
+            @if (ImportNameExists)
+            {
+                <div class="alert alert-warning" role="alert">
+                    A set with this name already exists. Choose a different name to import a copy; nothing will be overwritten.
+                </div>
+            }
+            <p class="mb-2"><strong>@importPreview.Items.Length items</strong></p>
+            <ul class="mb-3">
+                @foreach (var item in importPreview.Items.Take(20))
+                {
+                    <li>@item</li>
+                }
+            </ul>
+            @if (importPreview.Items.Length > 20)
+            {
+                <p class="text-muted">Showing the first 20 items.</p>
+            }
+            <button class="btn btn-primary" disabled="@(!CanImport)" @onclick="ImportSet">Import as new set</button>
+            <button class="btn btn-secondary ms-2" @onclick="CancelImport">Cancel</button>
+        </div>
+    </div>
+}
 
 @if (showEditor)
 {
@@ -151,6 +204,16 @@
     private string? newSetItems;
     private string? errorMessage;
     private List<BingoSet> missingMockSets = new();
+    private IJSObjectReference? fileModule;
+    private BingoSet? importPreview;
+    private string? importedSetName;
+    private string? fileError;
+    private int importInputKey;
+    private bool ImportNameExists => !string.IsNullOrWhiteSpace(importedSetName) &&
+        bingoSets.Any(set => set.Name.Equals(importedSetName.Trim(), StringComparison.OrdinalIgnoreCase));
+    private bool CanImport => importPreview != null &&
+        !string.IsNullOrWhiteSpace(importedSetName) &&
+        !ImportNameExists;
 
     protected override async Task OnInitializedAsync()
     {
@@ -183,9 +246,11 @@
         await InvokeAsync(StateHasChanged);
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         BingoService.OnSetsChanged -= StateHasChanged;
+        if (fileModule is not null)
+            await fileModule.DisposeAsync();
     }
 
     private void ShowSetEditor()
@@ -276,6 +341,71 @@
     private void NavigateToPrint(BingoSet set)
     {
         NavigationManager.NavigateTo($"print-bingo-cards/{set.Id}");
+    }
+
+    private async Task ExportSet(BingoSet set)
+    {
+        try
+        {
+            fileError = null;
+            fileModule ??= await JSRuntime.InvokeAsync<IJSObjectReference>("import", "./js/bingoSetFiles.js");
+            var safeName = string.Concat(set.Name.Select(character =>
+                char.IsLetterOrDigit(character) || character is '-' or '_' ? character : '-')).Trim('-', '_');
+            if (string.IsNullOrEmpty(safeName))
+                safeName = "bingo-set";
+            if (safeName.Length > 80)
+                safeName = safeName[..80];
+            await fileModule.InvokeVoidAsync("download", $"{safeName}.bingo-set.json", BingoSetFileService.Export(set));
+        }
+        catch (Exception ex)
+        {
+            fileError = $"Could not export this set: {ex.Message}";
+        }
+    }
+
+    private async Task PreviewImport(InputFileChangeEventArgs args)
+    {
+        fileError = null;
+        importPreview = null;
+        importedSetName = null;
+        try
+        {
+            await using var stream = args.File.OpenReadStream(BingoSetFileService.MaximumFileSize);
+            importPreview = await BingoSetFileService.ImportAsync(stream);
+            importedSetName = importPreview.Name;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or JsonException or FormatException)
+        {
+            fileError = $"Could not import this file: {ex.Message}";
+        }
+        finally
+        {
+            importInputKey++;
+        }
+    }
+
+    private async Task ImportSet()
+    {
+        if (!CanImport || importPreview is null || importedSetName is null)
+            return;
+
+        try
+        {
+            await BingoService.AddSetAsync(importPreview with { Name = importedSetName.Trim() });
+            CancelImport();
+            await LoadBingoSetsAsync();
+        }
+        catch (Exception ex)
+        {
+            fileError = ex.Message;
+        }
+    }
+
+    private void CancelImport()
+    {
+        importPreview = null;
+        importedSetName = null;
+        fileError = null;
     }
 
     private async Task AddMockSet(BingoSet mockSet)

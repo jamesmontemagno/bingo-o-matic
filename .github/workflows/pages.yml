@@ -48,6 +48,8 @@ jobs:
           index.write_text(index.read_text().replace('<base href="/" />', f'<base href="{base}" />'))
           worker.write_text(worker.read_text().replace('const base = "/";', f'const base = "{base}";'))
           PY
+      - name: Run tests
+        run: dotnet test tests/BingoApp.Tests/BingoApp.Tests.csproj --configuration Release
       - run: dotnet publish BingoApp/BingoApp.csproj --configuration Release --output publish
       - name: Prepare and validate the staging artifact
         env:
@@ -69,7 +71,10 @@ jobs:
           index_asset = next(asset for asset in assets["assets"] if asset["url"] == "index.html")
 
           assert f'<base href="{base}" />' in index.read_text()
-          assert f'const base = "{base}";' in worker.read_text()
+          worker_text = worker.read_text()
+          assert f'const base = "{base}";' in worker_text
+          assert 'ignoreSearch: true' in worker_text
+          assert r'\.woff2?' in worker_text
           assert (root / "404.html").read_bytes() == index.read_bytes()
           assert '"scope": "./"' in (root / "manifest.webmanifest").read_text()
           assert (root / "_framework" / "blazor.webassembly.js").exists()

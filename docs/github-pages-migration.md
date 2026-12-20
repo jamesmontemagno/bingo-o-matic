@@ -2,7 +2,7 @@
 
 Pushes and pull requests build and validate the Blazor app without deploying it. A push to `main` also uploads a Pages staging artifact at `/<repository>/`; a `workflow_dispatch` from `main` builds the production-root artifact, and its deploy job targets the `production` environment. Protect that environment with required reviewers in repository settings before use.
 
-GitHub Pages provides one site per repository, not a separate staging host. Review/download the staging artifact from the workflow run and serve it at its repository path using a static server or a separately managed HTTPS staging host; complete the checks below before dispatching production. The workflow intentionally does not deploy a staging build to the one Pages site, because that would replace the production site after cutover. Do not treat a successful build as approval to deploy. This change does not deploy the site or modify repository settings, DNS, secrets, or Azure resources.
+GitHub Pages provides one site per repository, not a separate staging host. Review/download the staging artifact from the workflow run and serve it at its repository path using a static server or a separately managed HTTPS staging host; complete the checks below before dispatching production. Protect the staging host with password access and a `robots.txt` disallowing crawlers; `robots.txt` is not access control. The workflow intentionally does not deploy a staging build to the one Pages site, because that would replace the production site after cutover. Do not treat a successful build as approval to deploy. This change does not deploy the site or modify repository settings, DNS, secrets, or Azure resources.
 
 ## One-time cutover
 
