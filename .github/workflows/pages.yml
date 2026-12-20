@@ -1,0 +1,105 @@
+name: GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      staged_commit:
+        description: Full commit SHA reviewed from the staging artifact
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - name: Require the reviewed staging commit
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          STAGED_COMMIT: ${{ inputs.staged_commit }}
+        run: test "$STAGED_COMMIT" = "$GITHUB_SHA"
+      - name: Set the deployment base path
+        env:
+          BASE_PATH: ${{ github.event_name == 'workflow_dispatch' && '/' || format('/{0}/', github.event.repository.name) }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          root = Path("BingoApp/wwwroot")
+          base = os.environ["BASE_PATH"]
+          index = root / "index.html"
+          worker = root / "service-worker.published.js"
+          index.write_text(index.read_text().replace('<base href="/" />', f'<base href="{base}" />'))
+          worker.write_text(worker.read_text().replace('const base = "/";', f'const base = "{base}";'))
+          PY
+      - run: dotnet publish BingoApp/BingoApp.csproj --configuration Release --output publish
+      - name: Prepare and validate the staging artifact
+        env:
+          BASE_PATH: ${{ github.event_name == 'workflow_dispatch' && '/' || format('/{0}/', github.event.repository.name) }}
+        run: |
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path("publish/wwwroot")
+          base = os.environ["BASE_PATH"]
+          index = root / "index.html"
+          worker = root / "service-worker.js"
+          (root / "404.html").write_bytes(index.read_bytes())
+          assets = json.loads((root / "service-worker-assets.js").read_text().split("=", 1)[1].strip().removesuffix(";"))
+          index_asset = next(asset for asset in assets["assets"] if asset["url"] == "index.html")
+
+          assert f'<base href="{base}" />' in index.read_text()
+          assert f'const base = "{base}";' in worker.read_text()
+          assert (root / "404.html").read_bytes() == index.read_bytes()
+          assert '"scope": "./"' in (root / "manifest.webmanifest").read_text()
+          assert (root / "_framework" / "blazor.webassembly.js").exists()
+          assert (root / "service-worker-assets.js").exists()
+          assert index_asset["hash"] == "sha256-" + base64.b64encode(hashlib.sha256(index.read_bytes()).digest()).decode()
+          PY
+      - name: Prepare production artifact
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          printf 'bingo-o-matic.com\n' > publish/wwwroot/CNAME
+          test -f publish/wwwroot/service-worker-assets.js
+          test -f publish/wwwroot/index.html
+          test -f publish/wwwroot/404.html
+          test -f publish/wwwroot/_framework/blazor.webassembly.js
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
+        with:
+          path: publish/wwwroot
+
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: production
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -80,12 +80,12 @@ Bingo-o-matic leverages cutting-edge web technologies to deliver a seamless, hig
 - **Developer Experience**: Rich tooling and debugging capabilities
 
 **Technical Components:**
-- **Frontend Framework**: [Blazor WebAssembly](https://dotnet.microsoft.com/apps/aspnet/web-apps/blazor) (.NET 9)
+- **Frontend Framework**: [Blazor WebAssembly](https://dotnet.microsoft.com/apps/aspnet/web-apps/blazor) (.NET 11)
 - **Programming Language**: [C#](https://docs.microsoft.com/en-us/dotnet/csharp/) with modern language features
 - **Data Storage**: Dual-layer approach using [IndexedDB](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API) for complex data and [browser local storage](https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage) for user preferences
 - **Styling Architecture**: Component-scoped CSS following [BEM naming conventions](http://getbem.com/), with [CSS custom properties](https://developer.mozilla.org/en-US/docs/Web/CSS/Using_CSS_custom_properties) for dynamic theming
 - **Build System**: [.NET SDK](https://dotnet.microsoft.com/download) with optimized WebAssembly compilation
-- **Hosting Platform**: [Azure Static Web Apps](https://azure.microsoft.com/services/app-service/static/) with global CDN distribution
+- **Hosting Platform**: GitHub Pages with static-site deployment through GitHub Actions
 
 
 ### Development Workflow and Tools
@@ -100,17 +100,9 @@ The entire development process was revolutionized by leveraging AI-powered devel
 
 This AI-assisted development approach reduced development time significantly while ensuring adherence to modern web development patterns and Blazor-specific best practices.
 
-### Cloud Infrastructure and Deployment
+### Static Hosting and Deployment
 
-**Azure Static Web Apps** provides the hosting infrastructure with several key benefits:
-
-- **Automated CI/CD Pipeline**: GitHub Actions automatically build and deploy the application whenever code is pushed to the main branch
-- **Global Content Delivery**: The app is distributed across Microsoft's global CDN network, ensuring fast load times worldwide
-- **Automatic HTTPS**: Built-in SSL certificates provide secure connections without additional configuration
-- **Preview Environments**: Pull requests automatically generate preview deployments for testing
-- **Custom Domain Support**: Easy integration with custom domains and DNS management
-
-The deployment process is fully automated - from code commit to live production deployment typically takes less than 3 minutes.
+GitHub Actions builds and validates the Pages artifact on pushes to `main`; pull requests do not deploy. Production deployment is manual and waits for approval through the protected `production` environment. The existing `bingo-o-matic.com` custom origin is retained. See [the Pages migration and release guide](../docs/github-pages-migration.md) for staging checks, domain/DNS verification, HTTPS, backup, and rollback instructions.
 
 ### Progressive Web App Implementation
 

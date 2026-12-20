@@ -42,7 +42,7 @@
     <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: 'unsafe-inline' 'unsafe-eval'; img-src 'self' data: https:; connect-src 'self' https:;" />
     
-    <base href="/" />      
+    <base href="/" />
     <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css" />
     <link rel="stylesheet" href="css/app.css" />
     <link rel="stylesheet" href="css/emoji-icons.css" />
@@ -86,7 +86,10 @@
         </button>
     </div>      
     <script src="_framework/blazor.webassembly.js" autostart="false"></script>
-    <script>navigator.serviceWorker.register('service-worker.js');</script>
+    <script>
+        const appBase = document.querySelector('base').href;
+        navigator.serviceWorker.register(new URL('service-worker.js', appBase), { scope: appBase });
+    </script>
     <script src="lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <!-- jspdf.umd.min.js and print-cards.js moved to dynamic loading -->
     <script type="module" src="js/pwaUpdater.js"></script>
